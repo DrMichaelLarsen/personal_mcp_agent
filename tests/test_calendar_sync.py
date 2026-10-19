@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from app.config import Settings
 from app.schemas.calendar import CalendarEvent
 from app.schemas.calendar_sync import CalendarSyncInput
@@ -162,3 +164,78 @@ def test_all_calendars_mode_skips_read_only_calendars(tmp_path):
     )
 
     assert calendar.queried == ["owned", "shared-write"]
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize(
+    "selected,names,expected_id,error",
+    [
+        ("Work", {"primary": "Personal", "work-id": "Work"}, "work-id", None),
+        (None, {"primary": "Personal", "work-id": "Work"}, "primary", None),
+        ("Other", {"primary": "Personal", "work-id": "Work"}, None, "does not match"),
+        ("Work", {"primary": "Work", "work-id": "Work"}, None, "multiple calendars"),
+    ],
+)
+def test_two_way_routes_new_notion_event_by_calendar_name(tmp_path, dry_run, selected, names, expected_id, error):
+    settings = make_settings(tmp_path, mode="two_way")
+    notion = FakeNotionClient()
+    page = notion.create_page(
+        settings.events_db.database_id,
+        {"Name": "New event", "Date": {"start": "2026-08-24"}, "Calendar Name": selected},
+    )
+
+    class NamedCalendars(FakeCalendarClient):
+        def get_calendar_name(self, calendar_id):
+            return names[calendar_id]
+
+        def create_event(self, calendar_id, payload):
+            assert calendar_id == expected_id
+            return super().create_event(calendar_id, payload)
+
+    calendar = NamedCalendars()
+    result = CalendarSyncService(calendar, notion, settings).sync(
+        CalendarSyncInput(
+            start="2026-08-17", end="2026-11-17", calendar_ids=list(names), dry_run=dry_run,
+        )
+    )
+
+    if error:
+        assert result.google_events_created == 0
+        assert error in result.errors[0]
+        assert "Event ID" not in notion.pages[page["id"]]["properties"]
+    else:
+        assert not result.errors
+        assert result.google_events_created == 1
+        assert result.items[0].calendar_id == expected_id
+        if not dry_run:
+            assert calendar.events[0].calendar_id == expected_id
+            assert notion.pages[page["id"]]["properties"]["Calendar Name"] == names[expected_id]
+    assert len(calendar.events) == (0 if dry_run or error else 1)
+
+
+@pytest.mark.parametrize("establish_baseline", [False, True])
+def test_two_way_google_wins_without_baseline_or_when_both_sides_change(tmp_path, establish_baseline):
+    settings = make_settings(tmp_path, mode="two_way")
+    notion = FakeNotionClient()
+    calendar = FakeCalendarClient([
+        CalendarEvent(id="conflict", title="Original", start="2026-08-24", end="2026-08-25")
+    ])
+    service = CalendarSyncService(calendar, notion, settings)
+    request = CalendarSyncInput(start="2026-08-17", end="2026-11-17")
+    if establish_baseline:
+        service.sync(request)
+        page = next(iter(notion.pages.values()))
+    else:
+        page = notion.create_page(settings.events_db.database_id, {
+            "Name": "Original", "Date": {"start": "2026-08-24"}, "Event ID": "conflict",
+        })
+    notion.update_page(page["id"], {"Name": "Notion edit", "Location": "Notion-only location"})
+    calendar.events[0].title = "Google edit"
+
+    result = service.sync(request)
+
+    assert not result.errors
+    assert calendar.events[0].title == "Google edit"
+    assert notion.pages[page["id"]]["properties"]["Name"] == "Google edit"
+    assert notion.pages[page["id"]]["properties"]["Location"] is None
+    assert not any(item.action == "update_google_from_notion" for item in result.items)

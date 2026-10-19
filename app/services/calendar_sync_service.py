@@ -94,7 +94,6 @@ class CalendarSyncService:
                 result.errors.append(f"Event {event.id}: {exc}")
 
         if mode == "two_way":
-            default_calendar_id, default_calendar_name = calendars[0]
             for page in pages:
                 page_id = page.get("id", "")
                 props = page.get("properties") or {}
@@ -104,10 +103,11 @@ class CalendarSyncService:
                     result.skipped += 1
                     continue
                 try:
+                    calendar_id, calendar_name = self._calendar_for_notion_page(page, calendars)
                     self._create_google_from_notion(
                         page,
-                        default_calendar_id,
-                        default_calendar_name,
+                        calendar_id,
+                        calendar_name,
                         state,
                         result,
                         data.dry_run,
@@ -151,6 +151,22 @@ class CalendarSyncService:
                 raise RuntimeError("Google Calendar returned no editable calendars.")
             return [(row["id"], row.get("name") or row["id"]) for row in rows]
         return [(calendar_id, self.calendar.get_calendar_name(calendar_id)) for calendar_id in ids]
+
+    def _calendar_for_notion_page(
+        self, page: dict[str, Any], calendars: list[tuple[str, str]]
+    ) -> tuple[str, str]:
+        """Route new events only to calendars included in this sync request."""
+        property_name = self.settings.calendar_sync.calendar_name_property
+        selected = (page.get("properties") or {}).get(property_name)
+        if not selected:
+            # Preserve the existing default for pages without a selection.
+            return calendars[0]
+        matches = [row for row in calendars if row[1] == selected]
+        if len(matches) == 1:
+            return matches[0]
+        if not matches:
+            raise ValueError(f"{property_name} {selected!r} does not match a calendar included in this sync.")
+        raise ValueError(f"{property_name} {selected!r} matches multiple calendars; use unique Google calendar names.")
 
     def _query_notion_window(self, start: str, end: str) -> list[dict[str, Any]]:
         cfg = self.settings.events_db

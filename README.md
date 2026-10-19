@@ -185,8 +185,21 @@ curl -X POST http://UNRAID-IP:8001/workflows/sync-calendar \
 
 Optional `two_way` mode uses a persistent fingerprint state file. A Notion-only
 edit is pushed to Google; Google wins if both sides changed since the prior run.
-An unlinked Notion event page in the window creates a Google event. Keep
-`google_authoritative` unless you need those behaviors.
+This is an event-level decision, not a field-by-field merge or a latest-timestamp
+comparison: even edits to different fields on both sides resolve in Google's favor.
+Without saved state for an existing linked event, Google wins on the initial sync.
+Keep the state file persistent across restarts.
+
+An unlinked Notion event page in the window creates a Google event in the calendar
+whose Google name exactly matches its `Calendar Name` selection (or the configured
+`calendar_name_property`). Only calendars included in the sync request/configuration
+are eligible. A blank selection defaults to the first included calendar. An unknown
+or ambiguous name produces a per-page error and does not create an event; use unique
+Google calendar names. `Ignored` and `Removed` pages are not created in Google.
+Changing `Calendar Name` on an already-linked event does not move it to another
+calendar. Google cancellations mark the Notion page cancelled/removed; deleting a
+Notion page does not delete the Google event. Keep `google_authoritative` unless
+you need two-way creation and edits.
 
 The Notion integration must be shared with the Events database, and the Google
 OAuth token must include `https://www.googleapis.com/auth/calendar`. OAuth token
