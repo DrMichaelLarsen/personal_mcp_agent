@@ -58,11 +58,4 @@ class DriveClient:
         if folder_id:
             metadata["parents"] = [folder_id]
         media = MediaInMemoryUpload(content, mimetype=mime_type, resumable=False)
-        created = service.files().create(body=metadata, media_body=media, fields="id,name,webViewLink,webContentLink").execute()
-        try:
-            service.permissions().create(fileId=created["id"], body={"type": "anyone", "role": "reader"}).execute()
-            created = service.files().get(fileId=created["id"], fields="id,name,webViewLink,webContentLink").execute()
-        except Exception:
-            # Keep private if org policy blocks public links.
-            pass
-        return created
+        return service.files().create(body=metadata, media_body=media, fields="id,name,webViewLink,webContentLink").execute()
