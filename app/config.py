@@ -176,6 +176,7 @@ class Settings(BaseSettings):
 
     app_name: str = "personal-productivity-mcp"
     environment: str = "dev"
+    api_key: str | None = None
     notion_api_key: str | None = None
     gmail: GmailConfig = Field(default_factory=GmailConfig)
     calendar: CalendarConfig = Field(default_factory=CalendarConfig)

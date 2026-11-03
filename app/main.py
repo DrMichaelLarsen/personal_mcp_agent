@@ -13,6 +13,7 @@ from app.adapters.drive_client import DriveClient
 from app.adapters.gmail_client import GmailClient
 from app.adapters.llm_client import create_llm_client
 from app.adapters.notion_client import NotionClient
+from app.auth import install_api_key_auth
 from app.config import get_settings
 from app.logging import configure_logging
 from app.mcp.server import ServiceContainer, build_mcp_server
@@ -171,6 +172,7 @@ container = ServiceContainer(
 
 mcp_server = build_mcp_server(container)
 app = FastAPI(title=settings.app_name)
+install_api_key_auth(app, settings.api_key)
 
 
 async def _calendar_sync_loop() -> None:

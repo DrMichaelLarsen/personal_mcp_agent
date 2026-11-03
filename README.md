@@ -134,6 +134,36 @@ Useful endpoints:
 - `POST /workflows/process-inbox`
 - `POST /workflows/sync-calendar`
 
+## Public access through Cloudflare Tunnel
+
+The API can read Gmail and write to Notion, so it must not be published without
+`PPMCP_API_KEY`. Use a tunnel rather than forwarding a port on your router.
+
+1. Generate a key with `openssl rand -hex 32` and add it to the `.env` the
+   container reads as `PPMCP_API_KEY`, then restart the container.
+2. Add the key to every existing caller, including LAN schedulers, n8n, and
+   Unraid User Scripts. A source IP never grants access, because tunneled
+   requests can arrive from a private address.
+3. In the Cloudflare dashboard, open your tunnel's routes and add a published
+   application with Service URL `http://UNRAID-IP:8001`.
+4. Test it:
+
+```bash
+curl https://agent.example.com/health
+curl -i https://agent.example.com/capabilities
+curl -H "X-API-Key: YOUR_KEY" https://agent.example.com/capabilities
+```
+
+These should return `200`, `401`, and `200`. Send the key as `X-API-Key: KEY` or
+`Authorization: Bearer KEY`. Only `/health` is public; `/docs` also requires the key.
+
+If the key is unset, LAN requests stay open but requests that arrive through
+Cloudflare get `503`, so a missing key cannot expose the API.
+
+Cloudflare returns `524` if a response takes more than about 100 seconds. The
+workflow keeps running on the server, so check Notion before retrying and keep
+`max_count` small for requests sent through the tunnel.
+
 ## Google Calendar <-> Notion Events sync
 
 The agent can now replace the 2sync calendar workflow. It uses the existing
