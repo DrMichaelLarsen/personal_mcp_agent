@@ -734,6 +734,8 @@ def build_results(state: ProcessEmailsState, deps: dict) -> ProcessEmailsState:
                             tags=merged_tags,
                         )
                     )
+                    if attachment_links:  # the files are already in Drive; link them on the task that exists
+                        task_service.notion.append_markdown(duplicate_task.id, _append_attachment_links("", attachment_links).strip())
                     logger.info(
                         "Updated existing task from reminder/duplicate email.",
                         extra={"event": "workflow.process_emails.task.duplicate_update", "context": {"email_id": email.id, "task_id": duplicate_task.id, "score": round(float(duplicate_score), 3), "importance": boosted_importance, "is_reminder": reminder_email}},
@@ -939,6 +941,7 @@ def build_results(state: ProcessEmailsState, deps: dict) -> ProcessEmailsState:
                 created_task=created_task,
                 created_note=created_note,
                 created_event=created_event,
+                attachments=attachment_links,
                 review_items=review_items,
             )
         )

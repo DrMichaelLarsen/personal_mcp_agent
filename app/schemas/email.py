@@ -125,6 +125,7 @@ class PerEmailProcessResult(BaseModel):
     created_task: TaskResult | None = None
     created_note: NoteResult | None = None
     created_event: EventResult | None = None
+    attachments: list[AttachmentLink] = Field(default_factory=list)
     review_items: list[ReviewItem] = Field(default_factory=list)
 
 

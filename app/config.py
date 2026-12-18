@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -115,6 +115,20 @@ class AttachmentConfig(BaseModel):
     drive_folder_id: str | None = None
 
 
+class ConnectorConfig(BaseModel):
+    """The Claude connector at /mcp. Off until both public_url and password are set."""
+
+    public_url: str = ""  # e.g. https://agent.example.com
+    password: str = ""  # typed once on the sign-in page; changing it disconnects Claude
+    state_path: str | None = None  # default: connector.db next to the Gmail token
+    redirect_uris: list[str] = Field(default_factory=list)  # extra return addresses besides Claude's
+
+    @field_validator("public_url", "password")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        return value.strip()
+
+
 class LLMConfig(BaseModel):
     enabled: bool = False
     provider: Literal["openai_compatible", "openai", "gemini", "xai", "anthropic"] = "openai_compatible"
@@ -182,6 +196,7 @@ class Settings(BaseSettings):
     calendar: CalendarConfig = Field(default_factory=CalendarConfig)
     calendar_sync: CalendarSyncConfig = Field(default_factory=CalendarSyncConfig)
     attachments: AttachmentConfig = Field(default_factory=AttachmentConfig)
+    connector: ConnectorConfig = Field(default_factory=ConnectorConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
     project_routing: ProjectRoutingConfig = Field(default_factory=ProjectRoutingConfig)
     tasks_db: NotionDatabaseConfig = Field(default_factory=lambda: NotionDatabaseConfig(store_content_in_property=False))

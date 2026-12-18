@@ -15,6 +15,8 @@ from app.adapters.llm_client import create_llm_client
 from app.adapters.notion_client import NotionClient
 from app.auth import install_api_key_auth
 from app.config import get_settings
+from app.connector.routes import PATHS as CONNECTOR_PATHS
+from app.connector.routes import connector_enabled, install_connector
 from app.logging import configure_logging
 from app.mcp.server import ServiceContainer, build_mcp_server
 from app.schemas.email import EmailMessage, ProcessEmailsInput
@@ -172,7 +174,16 @@ container = ServiceContainer(
 
 mcp_server = build_mcp_server(container)
 app = FastAPI(title=settings.app_name)
-install_api_key_auth(app, settings.api_key)
+connector_on = connector_enabled(settings)
+install_api_key_auth(app, settings.api_key, CONNECTOR_PATHS if connector_on else frozenset())
+if connector_on:
+    # Its own Gmail client: the connector looks at mail from other threads than the workflow does.
+    install_connector(
+        app,
+        settings,
+        GmailClient(credentials_path=settings.gmail.credentials_path, token_path=settings.gmail.token_path),
+        container.process_emails_workflow,
+    )
 
 
 async def _calendar_sync_loop() -> None:
@@ -312,7 +323,7 @@ async def ai_cost_summary() -> dict:
 
 
 @app.post("/workflows/process-email-preview")
-async def process_email_preview(payload: ProcessSingleEmailRequest) -> dict:
+def process_email_preview(payload: ProcessSingleEmailRequest) -> dict:
     try:
         result = container.process_emails_workflow.run(
             ProcessEmailsInput(
@@ -330,7 +341,7 @@ async def process_email_preview(payload: ProcessSingleEmailRequest) -> dict:
 
 
 @app.post("/workflows/process-email")
-async def process_email(payload: ProcessSingleEmailRequest) -> dict:
+def process_email(payload: ProcessSingleEmailRequest) -> dict:
     try:
         result = container.process_emails_workflow.run(
             ProcessEmailsInput(
@@ -348,7 +359,7 @@ async def process_email(payload: ProcessSingleEmailRequest) -> dict:
 
 
 @app.post("/workflows/process-inbox")
-async def process_inbox(payload: ProcessInboxRequest) -> dict:
+def process_inbox(payload: ProcessInboxRequest) -> dict:
     try:
         result = container.process_emails_workflow.run(
             ProcessEmailsInput(

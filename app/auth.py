@@ -22,7 +22,8 @@ def _presented_key(request: Request) -> str | None:
     return token.strip() if scheme.lower() == "bearer" and token else None
 
 
-def install_api_key_auth(app: FastAPI, api_key: str | None) -> None:
+def install_api_key_auth(app: FastAPI, api_key: str | None, own_auth_paths: frozenset[str] = frozenset()) -> None:
+    """own_auth_paths: exact paths that check sign-in themselves (the Claude connector's OAuth)."""
     expected = (api_key or "").strip().encode()
     if not expected:
         logger.warning(
@@ -35,7 +36,7 @@ def install_api_key_auth(app: FastAPI, api_key: str | None) -> None:
         # request.url is rebuilt from the Host header, so a crafted Host can change
         # its path. The ASGI scope holds the path that is actually routed.
         path = request.scope["path"]
-        if path in PUBLIC_PATHS:
+        if path in PUBLIC_PATHS or path in own_auth_paths:
             return await call_next(request)
 
         if not expected:

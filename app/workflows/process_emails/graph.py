@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 
 try:
     from langgraph.graph import END, StateGraph
@@ -17,6 +18,8 @@ logger = logging.getLogger(__name__)
 class ProcessEmailsWorkflow:
     def __init__(self, deps: dict):
         self.deps = deps
+        # One run at a time: two at once could both pick up the same email and file it twice.
+        self.lock = threading.RLock()
         graph = StateGraph(ProcessEmailsState)
         graph.add_node("fetch_emails", lambda state: fetch_emails(state, self.deps))
         graph.add_node("classify_emails", lambda state: classify_emails(state, self.deps))
@@ -34,6 +37,10 @@ class ProcessEmailsWorkflow:
         self.graph = graph.compile()
 
     def run(self, request: ProcessEmailsInput) -> ProcessEmailsResult:
+        with self.lock:
+            return self._run(request)
+
+    def _run(self, request: ProcessEmailsInput) -> ProcessEmailsResult:
         logger.info(
             "Starting process_emails workflow.",
             extra={

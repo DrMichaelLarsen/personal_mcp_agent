@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pickle
 import base64
+from datetime import datetime, timezone
 from pathlib import Path
 
 from google.auth.transport.requests import Request
@@ -70,30 +71,63 @@ class GmailClient:
         label_map = self._get_label_map(service)
         response = service.users().messages().list(userId="me", q=query, maxResults=max_count).execute()
         messages = response.get("messages", [])
-        results: list[EmailMessage] = []
-        for msg in messages:
-            message_id = msg.get("id")
-            if not message_id:
-                continue
-            detail = service.users().messages().get(userId="me", id=message_id, format="full").execute()
-            payload = detail.get("payload", {})
-            headers = payload.get("headers", [])
-            header_map = {header.get("name", "").lower(): header.get("value", "") for header in headers}
-            body_text = self._extract_text_body(detail, service)
-            raw_label_ids = detail.get("labelIds", []) or []
-            resolved_labels = [label_map.get(label_id, label_id) or label_id for label_id in raw_label_ids]
+        return [self._fetch_message(service, msg["id"], label_map) for msg in messages if msg.get("id")]
+
+    def get_message(self, message_id: str) -> EmailMessage:
+        service = self._get_service()
+        return self._fetch_message(service, message_id, self._get_label_map(service))
+
+    def _fetch_message(self, service, message_id: str, label_map: dict[str, str]) -> EmailMessage:
+        detail = service.users().messages().get(userId="me", id=message_id, format="full").execute()
+        headers = self._headers(detail)
+        return EmailMessage(
+            id=detail.get("id", message_id),
+            thread_id=detail.get("threadId", ""),
+            subject=headers.get("subject", "(no subject)"),
+            sender=headers.get("from", "unknown"),
+            body=self._extract_text_body(detail, service),
+            labels=self._labels(detail, label_map),
+            attachments=self._extract_attachments(detail, service),
+        )
+
+    def list_waiting(self, query: str, max_count: int) -> list[dict]:
+        """Who, what and which attachments, without the body or downloading the files."""
+        service = self._get_service()
+        label_map = self._get_label_map(service)
+        found = service.users().messages().list(userId="me", q=query, maxResults=max_count).execute()
+        results: list[dict] = []
+        for msg in found.get("messages", []):
+            detail = service.users().messages().get(userId="me", id=msg["id"], format="full").execute()
+            headers = self._headers(detail)
+            received = int(detail.get("internalDate") or 0) / 1000
             results.append(
-                EmailMessage(
-                    id=detail.get("id", message_id),
-                    thread_id=detail.get("threadId", ""),
-                    subject=header_map.get("subject", "(no subject)"),
-                    sender=header_map.get("from", "unknown"),
-                    body=body_text,
-                    labels=resolved_labels,
-                    attachments=self._extract_attachments(detail, service),
-                )
+                {
+                    "id": detail.get("id", msg["id"]),
+                    "subject": headers.get("subject", "(no subject)"),
+                    "sender": headers.get("from", "unknown"),
+                    "received": datetime.fromtimestamp(received, timezone.utc).isoformat() if received else None,
+                    # Gmail's own labels (INBOX, UNREAD, CATEGORY_...) are upper case and say nothing here.
+                    "labels": [name for name in self._labels(detail, label_map) if not name.isupper()],
+                    "attachments": self._attachment_names(detail.get("payload", {})),
+                }
             )
         return results
+
+    def _headers(self, detail: dict) -> dict[str, str]:
+        headers = detail.get("payload", {}).get("headers", [])
+        return {header.get("name", "").lower(): header.get("value", "") for header in headers}
+
+    def _labels(self, detail: dict, label_map: dict[str, str]) -> list[str]:
+        return [label_map.get(label_id, label_id) or label_id for label_id in detail.get("labelIds", []) or []]
+
+    def _attachment_names(self, payload: dict) -> list[dict]:
+        out: list[dict] = []
+        for part in payload.get("parts") or []:
+            name = (part.get("filename") or "").strip()
+            if name:
+                out.append({"name": name, "size_bytes": int((part.get("body") or {}).get("size") or 0)})
+            out.extend(self._attachment_names(part))
+        return out
 
     def _extract_attachments(self, detail: dict, service) -> list[EmailAttachment]:
         root_payload = detail.get("payload", {})

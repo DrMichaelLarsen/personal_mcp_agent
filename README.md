@@ -164,6 +164,12 @@ Cloudflare returns `524` if a response takes more than about 100 seconds. The
 workflow keeps running on the server, so check Notion before retrying and keep
 `max_count` small for requests sent through the tunnel.
 
+## Claude connector
+
+Claude can file forwarded emails (attachments in Drive, linked in Notion) through a sign-in-protected MCP
+server at `/mcp`. It's off until you set `PPMCP_CONNECTOR__PUBLIC_URL` and `PPMCP_CONNECTOR__PASSWORD`. See
+[docs/claude-connector.md](docs/claude-connector.md).
+
 ## Google Calendar <-> Notion Events sync
 
 The agent can now replace the 2sync calendar workflow. It uses the existing
